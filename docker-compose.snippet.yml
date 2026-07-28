@@ -1,0 +1,67 @@
+# Ergaenzung fuer die bestehende docker-compose.qnap.yml aus
+# zisterne-nas-docker.
+#
+# Netzwerk-Aufteilung (bewusst getrennt, nicht alles auf zisterne-net):
+# - zisterne-net (bestehend, external): nur consentlog-api haengt hier dran,
+#   um Keycloak per Container-Name erreichen zu koennen.
+# - consentlog-net (neu, wird von diesem Snippet selbst angelegt): nur
+#   consentlog-api und consentlog-db haengen hier dran. Dadurch koennen
+#   andere Container auf zisterne-net (z. B. function-host oder die
+#   bestehende Zisterne-MariaDB) consentlog-db NICHT erreichen.
+#
+# Vor dem ersten "docker compose up" einmalig das Volume mit festem Namen
+# anlegen (siehe bekannte Stolperfalle: Application neu erstellen kann sonst
+# ein neues, leeres Volume unter einem neuen Namen anlegen):
+#
+#   docker volume create consentlog-app_db-data
+
+services:
+  consentlog-db:
+    image: mariadb:11
+    container_name: consentlog-db
+    restart: unless-stopped
+    networks:
+      - consentlog-net
+    environment:
+      MARIADB_ROOT_PASSWORD: "${CONSENTLOG_DB_ROOT_PASSWORD}"
+      MARIADB_DATABASE: consentlog
+    volumes:
+      - consentlog-app_db-data:/var/lib/mysql
+    # Bewusst kein "ports:" - nur ueber consentlog-net erreichbar, nicht mal
+    # LAN-seitig exponiert (anders als der bestehende mariadb-Container mit
+    # Port 3306 fuer DBVisualizer). Fuer DB-Zugriff per DBVisualizer bei
+    # Bedarf temporaer einen Port ergaenzen oder per "docker exec" arbeiten.
+
+  consentlog-api:
+    image: ghcr.io/tfuzzi/consentlog-api:latest   # eigenes Image, analog zum function-host-Workflow
+    container_name: consentlog-api
+    restart: unless-stopped
+    depends_on:
+      - consentlog-db
+    networks:
+      - zisterne-net     # fuer Keycloak (Token-Pruefung / Client-Credentials-Flow)
+      - consentlog-net    # fuer die eigene, isolierte Datenbank
+    environment:
+      DB_HOST: consentlog-db
+      DB_PORT: "3306"
+      DB_NAME: consentlog
+      DB_USER: consentlog_api
+      DB_PASSWORD: "${CONSENTLOG_DB_PASSWORD}"
+      KEYCLOAK_JWKS_URI: "http://keycloak:8080/realms/zisterne/protocol/openid-connect/certs"
+      KEYCLOAK_ISSUER: "http://keycloak:8080/realms/zisterne"
+      KEYCLOAK_AUDIENCE: "consentlog-api"
+      AUTH_ENABLED: "true"
+      PORT: "3000"
+    ports:
+      - "8091:3000"   # nur LAN, wie beim bestehenden function-host (8090)
+
+volumes:
+  consentlog-app_db-data:
+    external: true
+
+networks:
+  zisterne-net:
+    external: true
+  consentlog-net:
+    # kein external: true - dieses Netzwerk gehoert nur zu consentlog-* und
+    # wird beim ersten "docker compose up" automatisch von Docker angelegt.

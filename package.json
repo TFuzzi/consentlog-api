@@ -1,0 +1,23 @@
+{
+  "name": "consentlog-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Kleiner, selbst gehosteter Consent-Log-Dienst (NAS/MariaDB) fuer feixiq.de - Ersatz fuer die CookieYes-Cloud-Speicherung",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "geoip-lite": "^1.4.10",
+    "jsonwebtoken": "^9.0.2",
+    "jwks-rsa": "^3.1.0",
+    "mysql2": "^3.11.0",
+    "pdfkit": "^0.15.0"
+  },
+  "devDependencies": {
+    "supertest": "^7.2.2"
+  }
+}
