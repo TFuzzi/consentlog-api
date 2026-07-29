@@ -80,7 +80,10 @@ function createApp({ pool } = {}) {
         category_performance: categories.performance,
         category_advertisement: categories.advertisement,
         page_url: b.page_url,
-        raw_payload: JSON.stringify(b),
+        // client_ip im raw_payload NICHT im Klartext ablegen (Auskunfts-/
+        // Proof-PDF-relevant, aber auch die Rohkopie muss pseudonymisiert
+        // sein) - stattdessen dieselbe maskierte IP wie in ip_pseudonymized.
+        raw_payload: JSON.stringify({ ...b, client_ip: ipMasked }),
       });
 
       res.status(201).json({ id, event_type: eventType });

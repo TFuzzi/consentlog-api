@@ -13,7 +13,12 @@
  *   - "consent_update" (nur bei tatsaechlicher Aenderung durch die Besucherin/
  *     den Besucher) - enthaelt zusaetzlich eventData.consentChanged (welche
  *     Kategorien sich geaendert haben); eventData.consentData zeigt auch hier
- *     den (neuen) Gesamtzustand.
+ *     den (neuen) Gesamtzustand. consentChanged wird von diesem Template
+ *     bewusst NICHT ausgelesen/benoetigt (und ist beim Event
+ *     "seite_aufgerufen" auch gar nicht vorhanden) - die Frage "hat sich
+ *     etwas geaendert?" beantwortet stattdessen die serverseitige
+ *     Dedupe-Logik in consentlog-api (siehe src/server.js) durch Vergleich
+ *     mit dem zuletzt gespeicherten Zustand zur selben consent_id.
  * In beiden Events stehen ausserdem direkt eventData.user_agent,
  * eventData.ip_override (echte Besucher-IP) und eventData.page_location zur
  * Verfuegung - kein get_remote_address/read_request in den Berechtigungen
@@ -26,28 +31,63 @@
  * (siehe src/server.js) - dieses Tag schickt bei jedem Aufruf einfach den
  * aktuellen Snapshot, ohne selbst zu wissen, ob sich etwas geaendert hat.
  *
+ * WICHTIG - send_http verlangt zwingend HTTPS UND Standard-Port 443: Die
+ * sGTM-Berechtigung fuer ausgehende Requests (send_http, noetig fuer
+ * sendHttpRequest) laesst laut Google-Doku *ausschliesslich* HTTPS-URLs zu
+ * ("To ensure a secure connection, only secure (HTTPS) URLs are permitted").
+ * In der Praxis hat sich zusaetzlich gezeigt, dass auch mit der Einstellung
+ * "Beliebige HTTPS-URL" URLs mit einem NICHT-Standard-Port (getestet:
+ * :11443/:12443) mit "Prohibited URL" abgelehnt werden - vermutlich ein
+ * SSRF-Schutz der Plattform. Es funktioniert nur mit dem Standard-HTTPS-Port
+ * 443 (also ohne Port-Angabe in der URL). consentApiUrl und keycloakTokenUrl
+ * laufen deshalb ueber einen HTTPS-Reverse-Proxy auf Port 443, analog zu
+ * Matomo/sGTM selbst (siehe Matomo_Docker_NAS_Doku.md /
+ * GTM-Server-Side-QNAP-Anleitung.md), nur eben mit echtem Port 443 statt
+ * eigenen Ports wie 9443/10443:
+ *   - https://consentlog.feixiq.de/api/consent  -> Reverse-Proxy (Port 443) -> 192.168.2.68:8091
+ *   - https://auth.feixiq.de/realms/zisterne/... -> Reverse-Proxy (Port 443) -> 192.168.2.68:8081 (Keycloak)
+ * Dafuer war eine einmalige, bis dahin ungenutzte Portfreigabe WAN 443 -> NAS
+ * 443 am Router noetig (andere Dienste liefen bisher nur ueber eigene Ports).
+ * KC_HOSTNAME von Keycloak selbst bleibt dabei unveraendert
+ * (http://192.168.2.68:8081) - der Reverse-Proxy ist nur ein zusaetzlicher,
+ * rein technischer HTTPS-Zugang fuer diesen einen sGTM-Aufruf und aendert
+ * nichts an bestehenden Tokens/iss-Werten fuer die anderen Apps.
+ *
+ * Hinweis zum Testen per curl/Invoke-RestMethod: Von der NAS selbst (SSH-
+ * Session) gegen die eigene oeffentliche Domain zu testen, kann an NAT-
+ * Hairpinning des Routers scheitern (Verbindung haengt, ohne Fehler oder
+ * Antwort) - von einem anderen Geraet im selben Netz (z. B. dem eigenen PC)
+ * aus testen.
+ *
  * Einrichtung im sGTM-Container:
  * 1. Tags -> Neu -> "Custom Template erstellen" (bzw. bestehendes Custom-
  *    Template-Tag anlegen).
- * 2. Im Tab "Berechtigungen" freigeben: send_http_request (Ziel-Domain der
- *    NAS-API bzw. des Keycloak-Hosts), logging (fuer Debugging),
- *    read_event_data.
+ * 2. Im Tab "Berechtigungen" freigeben:
+ *      - send_http_request mit den zwei HTTPS-URL-Mustern oben (Host UND
+ *        Pfad muessen angegeben werden, reine Domain reicht dem
+ *        Berechtigungs-Editor nicht - z. B. "https://consentlog.feixiq.de/api/consent"
+ *        und "https://auth.feixiq.de/realms/zisterne/protocol/openid-connect/token")
+ *      - logging (fuer Debugging)
+ *      - read_event_data
  * 3. Im Tab "Felder" folgende Template-Parameter anlegen (Typ: Text, bzw.
  *    "geheim" fuer das Secret), damit sie unten als data.<name> ansprechbar
  *    sind:
- *      - consentApiUrl        (z. B. https://consentlog.internal/api/consent)
- *      - keycloakTokenUrl      (z. B. http://192.168.2.68:8081/realms/zisterne/protocol/openid-connect/token)
- *      - keycloakClientId      (z. B. consentlog-ingest)
+ *      - consentApiUrl        https://consentlog.feixiq.de/api/consent
+ *      - keycloakTokenUrl      https://auth.feixiq.de/realms/zisterne/protocol/openid-connect/token
+ *      - keycloakClientId      consentlog-ingest
  *      - keycloakClientSecret  (als "geheimes" Feld markieren)
- *      - keycloakAudience      (optional, falls der Scope explizit gesetzt werden muss)
+ *      - keycloakAudience      consentlog-api (optional, falls der Scope explizit gesetzt werden muss)
  * 4. Trigger: ZWEI Custom-Event-Trigger auf dieses eine Tag legen (mehrere
  *    Trigger an einem Tag wirken wie ODER-verknuepft):
  *      - Custom Event, Eventname gleich "seite_aufgerufen"
  *      - Custom Event, Eventname gleich "consent_update"
  *
- * Hinweis zur Netzwerk-Topologie: Wenn der sGTM-Container im selben
- * (internen) Netzwerk wie die NAS laeuft, kann consentApiUrl auf die interne
- * Adresse zeigen und muss nicht ueber das offene Internet erreichbar sein.
+ * Hinweis zur sendHttpRequest-API: Anders als in einer frueheren Version
+ * dieser Datei nimmt sendHttpRequest KEINEN Callback als Parameter, sondern
+ * gibt direkt ein Promise zurueck: sendHttpRequest(url, options, body). Die
+ * fruehere Callback-Variante war schlicht falsch verwendet (Node-Gewohnheit)
+ * und fuehrte vermutlich zu der kryptischen "Prohibited URL"-Meldung, weil
+ * der Callback an der falschen Positions-Stelle (statt "options") ankam.
  */
 
 const sendHttpRequest = require("sendHttpRequest");
@@ -73,30 +113,35 @@ function encodeUriComponent(str) {
   return require("encodeUriComponent")(str);
 }
 
-function fetchKeycloakToken() {
-  return new Promise((resolve, reject) => {
-    const body =
-      "grant_type=client_credentials" +
-      "&client_id=" + encodeUriComponent(data.keycloakClientId) +
-      "&client_secret=" + encodeUriComponent(data.keycloakClientSecret) +
-      (data.keycloakAudience ? "&audience=" + encodeUriComponent(data.keycloakAudience) : "");
+// Kleiner Helfer, um eine abgelehnte Promise zu erzeugen, ohne "throw"
+// (bzw. try/catch) zu benutzen - beides von Sandboxed JS nicht unterstuetzt.
+function rejected(message) {
+  return Promise.create((resolve, reject) => {
+    reject(message);
+  });
+}
 
-    sendHttpRequest(
-      data.keycloakTokenUrl,
-      (statusCode, headers, tokenBody) => {
-        if (statusCode >= 200 && statusCode < 300) {
-          const parsed = JSON.parse(tokenBody);
-          resolve(parsed.access_token);
-        } else {
-          reject("Keycloak-Token-Request fehlgeschlagen: " + statusCode + " " + tokenBody);
-        }
-      },
-      {
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        method: "POST",
-      },
-      body
-    );
+function fetchKeycloakToken() {
+  const body =
+    "grant_type=client_credentials" +
+    "&client_id=" + encodeUriComponent(data.keycloakClientId) +
+    "&client_secret=" + encodeUriComponent(data.keycloakClientSecret) +
+    (data.keycloakAudience ? "&audience=" + encodeUriComponent(data.keycloakAudience) : "");
+
+  log("consentlog tag: rufe keycloakTokenUrl auf: " + data.keycloakTokenUrl);
+
+  return sendHttpRequest(
+    data.keycloakTokenUrl,
+    {
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      method: "POST",
+    },
+    body
+  ).then((result) => {
+    if (result.statusCode >= 200 && result.statusCode < 300) {
+      return JSON.parse(result.body).access_token;
+    }
+    return rejected("[keycloakTokenUrl] Request fehlgeschlagen: " + result.statusCode + " " + result.body);
   });
 }
 
@@ -117,25 +162,23 @@ function sendConsentEvent(accessToken) {
     },
   };
 
-  return new Promise((resolve, reject) => {
-    sendHttpRequest(
-      data.consentApiUrl,
-      (statusCode) => {
-        if (statusCode >= 200 && statusCode < 300) {
-          resolve(statusCode);
-        } else {
-          reject("consentlog-api antwortete mit Status " + statusCode);
-        }
+  log("consentlog tag: rufe consentApiUrl auf: " + data.consentApiUrl);
+
+  return sendHttpRequest(
+    data.consentApiUrl,
+    {
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + accessToken,
       },
-      {
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "Bearer " + accessToken,
-        },
-        method: "POST",
-      },
-      JSON.stringify(payload)
-    );
+      method: "POST",
+    },
+    JSON.stringify(payload)
+  ).then((result) => {
+    if (result.statusCode >= 200 && result.statusCode < 300) {
+      return result.statusCode;
+    }
+    return rejected("[consentApiUrl] Request fehlgeschlagen: Status " + result.statusCode);
   });
 }
 

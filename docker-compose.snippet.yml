@@ -53,7 +53,13 @@ services:
       AUTH_ENABLED: "true"
       PORT: "3000"
     ports:
-      - "8091:3000"   # nur LAN, wie beim bestehenden function-host (8090)
+      - "8091:3000"   # LAN-Port, vom QTS-Reverse-Proxy als http://192.168.2.68:8091
+      # angesprochen (produktiv so im Einsatz). Oeffentlich erreichbar ist
+      # ausschliesslich https://consentlog.feixiq.de (Reverse-Proxy, Port 443)
+      # - sGTM ruft consentlog-api zwingend ueber diese HTTPS-Adresse auf,
+      # siehe README "HTTPS-Zugang fuer sGTM einrichten". Optionale spaetere
+      # Haertung: auf "127.0.0.1:8091:3000" einschraenken (wie bei Matomo) und
+      # die Reverse-Proxy-Regel entsprechend auf 127.0.0.1:8091 umstellen.
 
 volumes:
   consentlog-app_db-data:
