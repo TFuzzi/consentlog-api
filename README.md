@@ -220,12 +220,18 @@ AUTH_ENABLED=false npm start   # startet ohne Keycloak-Pruefung, fuer manuelle T
        zuweisen. Ohne diese Rolle liefert `GET /api/consent*` trotz gueltigem
        Login ein `403`.
     4. **ENV-Variablen setzen** (siehe `docker-compose.snippet.yml`):
-       `KEYCLOAK_BASE_URL=https://auth.feixiq.de`, `KEYCLOAK_REALM=zisterne`,
-       `KEYCLOAK_UI_CLIENT_ID=consentlog-search-ui`,
+       `KEYCLOAK_BASE_URL=https://auth.feixiq.de`,
+       `KEYCLOAK_BROWSER_LOGIN_URL=http://192.168.2.68:8081`,
+       `KEYCLOAK_REALM=zisterne`, `KEYCLOAK_UI_CLIENT_ID=consentlog-search-ui`,
        `KEYCLOAK_VIEWER_ROLE=consentlog-viewer` (Default, falls nicht gesetzt).
-       `KEYCLOAK_BASE_URL` ist bewusst die oeffentliche HTTPS-Adresse aus
-       Schritt 7b, nicht die interne `KEYCLOAK_JWKS_URI`/`KEYCLOAK_ISSUER` -
-       der Browser muss Keycloak direkt erreichen koennen.
+       Bewusst **zwei** verschiedene Keycloak-Adressen: `KEYCLOAK_BASE_URL`
+       (HTTPS-Reverse-Proxy) fuer den Token-Austausch per `fetch()`, aber
+       `KEYCLOAK_BROWSER_LOGIN_URL` (interne LAN-Adresse, identisch mit dem
+       Host/Port aus `KEYCLOAK_ISSUER`) fuer den eigentlichen Login-Redirect -
+       siehe Stolperfalle "Restart login cookie not found" unten, warum das
+       nicht dieselbe Adresse sein darf. Konsequenz: der Login-Schritt der
+       Such-Seite funktioniert nur aus dem heimischen LAN oder per VPN dorthin,
+       nicht von unterwegs ueber das offene Internet.
     5. **Testen**: `https://consentlog.feixiq.de/admin/` aufrufen, "Mit
        Keycloak anmelden" klicken, mit dem eigenen Zisterne-Account einloggen,
        nach einer bekannten Consent-ID suchen, PDF-Download pruefen. Ohne
@@ -245,6 +251,7 @@ AUTH_ENABLED=false npm start   # startet ohne Keycloak-Pruefung, fuer manuelle T
 | curl/Test-Request von der NAS selbst gegen die eigene oeffentliche Domain haengt endlos, ohne Fehlermeldung | NAT-Hairpinning: der Router kommt nicht klar damit, dass die NAS ueber ihre eigene WAN-Adresse auf sich selbst zugreift | Test von einem anderen Geraet im selben LAN aus wiederholen (z. B. vom eigenen PC per curl/`Invoke-RestMethod`) |
 | Frage: hilft eine zusaetzliche myQNAPcloud-"Alternate Domain" (z. B. `xyz.mycloudnas.com`), um zwei Dienste auf Port 443 zu vermeiden? | Missverstaendnis: "Alternate Domain" ist nur ein zweiter DNS-Name fuer dieselbe NAS/IP, kein Relay-/Tunnel-Mechanismus. Mehrere Domains koennen sich ohnehin einen Port teilen (QTS unterscheidet per SNI/Hostname), das ist also kein echtes Problem | Bestehende Domains (`consentlog.feixiq.de`, `auth.feixiq.de`) mit Port 443 nutzen, keine zusaetzliche Domain noetig |
 | `https://consentlog.feixiq.de/admin/` liefert "Cannot GET /admin/" | `Dockerfile` kopierte bisher nur `src/` und `schema.sql` ins Image - der neue Ordner `public/` (Such-Seite) fehlte im gebauten Image komplett | `Dockerfile` um `COPY public ./public` ergaenzt - Image neu bauen/pullen lassen, danach Container neu starten |
+| Nach dem Keycloak-Login auf der Such-Seite: "We are sorry... Restart login cookie not found" (Chrome warnt zusaetzlich vor einer unsicheren Verbindung) | Login startete ueber `https://auth.feixiq.de`, aber Keycloak baut die Login-Formular-URL trotzdem mit seinem fest eingestellten `KC_HOSTNAME` (`http://192.168.2.68:8081`, siehe Schritt 7b-Hinweis zu iss/KC_HOSTNAME) - das Session-Cookie wurde auf `auth.feixiq.de` gesetzt, das Formular sendet aber an eine andere Origin (`192.168.2.68:8081`), der Browser schickt das Cookie deshalb nicht mit | `KEYCLOAK_BROWSER_LOGIN_URL=http://192.168.2.68:8081` einfuehren: NUR `/auth` und `/logout` (reine Seiten-Redirects) laufen darueber, damit die ganze Login-Formular-Strecke auf einer einzigen Origin bleibt. Der Token-Austausch (`/token`, per `fetch()`) bleibt ueber `https://auth.feixiq.de`, da er keine Cookies braucht und HTTPS sein muss (Mixed-Content-Block sonst). Konsequenz: Login nur aus dem LAN/per VPN moeglich |
 
 ## Offene Punkte / bewusste Vereinfachungen
 

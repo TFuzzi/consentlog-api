@@ -11,12 +11,35 @@
  * viewerRoleMiddleware in server.js (nur Nutzer mit der Rolle
  * KEYCLOAK_VIEWER_ROLE koennen die Consent-Endpunkte tatsaechlich abrufen).
  * Ein Login allein reicht also nicht aus, um Daten zu sehen.
+ *
+ * WICHTIG - zwei verschiedene Keycloak-Basis-URLs, bewusst getrennt:
+ * KC_HOSTNAME von Keycloak selbst ist fest auf die interne LAN-Adresse
+ * (http://192.168.2.68:8081) eingestellt (siehe Stolperfallen-Tabelle) und
+ * bleibt das auch - eine Aenderung wuerde den Token-Issuer fuer alle anderen
+ * Apps im Zisterne-Stack veraendern. Dadurch baut Keycloak JEDE Seite/jeden
+ * Redirect innerhalb des interaktiven Login-Formulars (mehrere Schritte mit
+ * Session-Cookie) IMMER mit dieser internen Adresse, unabhaengig davon, ueber
+ * welchen Weg der erste Request ankam. Wuerde man den Login stattdessen ueber
+ * https://auth.feixiq.de starten, landet das Session-Cookie auf der falschen
+ * Origin (auth.feixiq.de vs. 192.168.2.68:8081) und Keycloak zeigt "Restart
+ * login cookie not found". Deshalb:
+ *   - keycloakBrowserLoginUrl (http://192.168.2.68:8081): NUR fuer die
+ *     Browser-Navigation zu /auth und /logout - normale Seitenwechsel ohne
+ *     fetch(), daher kein Problem mit Mixed Content, funktioniert aber nur
+ *     aus dem heimischen LAN/VPN heraus (die IP ist von aussen nicht
+ *     erreichbar).
+ *   - keycloakBaseUrl (https://auth.feixiq.de): fuer den Token-Austausch
+ *     (/token per fetch, Code-Austausch + Refresh) - kein Redirect, keine
+ *     Cookie-Abhaengigkeit, funktioniert wie beim sGTM-Client bereits
+ *     bewiesen ueber den Reverse-Proxy, und MUSS HTTPS sein (fetch von einer
+ *     HTTPS-Seite gegen eine HTTP-URL wird als Mixed Content geblockt).
  */
 (function () {
   "use strict";
 
   const config = window.CONSENTLOG_UI_CONFIG || {};
   const KEYCLOAK_BASE_URL = config.keycloakBaseUrl;
+  const KEYCLOAK_BROWSER_LOGIN_URL = config.keycloakBrowserLoginUrl || config.keycloakBaseUrl;
   const KEYCLOAK_REALM = config.keycloakRealm;
   const CLIENT_ID = config.keycloakUiClientId;
   const REDIRECT_URI = window.location.origin + window.location.pathname;
@@ -27,14 +50,19 @@
   const SS_REFRESH = "consentlog_refresh_token";
   const SS_EXPIRES = "consentlog_token_expires_at";
 
+  // /auth und /logout sind normale Browser-Redirects (mehrschrittiges
+  // Login-Formular mit Session-Cookie) - MUESSEN auf derselben Origin
+  // bleiben, die Keycloak selbst (KC_HOSTNAME) fuer diese Seiten verwendet.
   function authEndpoint() {
-    return KEYCLOAK_BASE_URL + "/realms/" + encodeURIComponent(KEYCLOAK_REALM) + "/protocol/openid-connect/auth";
-  }
-  function tokenEndpoint() {
-    return KEYCLOAK_BASE_URL + "/realms/" + encodeURIComponent(KEYCLOAK_REALM) + "/protocol/openid-connect/token";
+    return KEYCLOAK_BROWSER_LOGIN_URL + "/realms/" + encodeURIComponent(KEYCLOAK_REALM) + "/protocol/openid-connect/auth";
   }
   function logoutEndpoint() {
-    return KEYCLOAK_BASE_URL + "/realms/" + encodeURIComponent(KEYCLOAK_REALM) + "/protocol/openid-connect/logout";
+    return KEYCLOAK_BROWSER_LOGIN_URL + "/realms/" + encodeURIComponent(KEYCLOAK_REALM) + "/protocol/openid-connect/logout";
+  }
+  // /token ist ein einfacher fetch()-POST ohne Cookie-Abhaengigkeit - laeuft
+  // ueber den HTTPS-Reverse-Proxy, damit kein Mixed-Content-Block greift.
+  function tokenEndpoint() {
+    return KEYCLOAK_BASE_URL + "/realms/" + encodeURIComponent(KEYCLOAK_REALM) + "/protocol/openid-connect/token";
   }
 
   function randomString(length) {

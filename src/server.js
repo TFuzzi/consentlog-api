@@ -144,6 +144,12 @@ function createApp({ pool } = {}) {
       "window.CONSENTLOG_UI_CONFIG = " +
         JSON.stringify({
           keycloakBaseUrl: process.env.KEYCLOAK_BASE_URL || "",
+          // Separat von keycloakBaseUrl: der interaktive Login (/auth,
+          // /logout) muss auf derselben Origin bleiben, die Keycloak selbst
+          // ueber KC_HOSTNAME fuer diese Seiten verwendet - siehe Kommentar
+          // in public/admin/app.js. Faellt auf keycloakBaseUrl zurueck, falls
+          // nicht gesetzt.
+          keycloakBrowserLoginUrl: process.env.KEYCLOAK_BROWSER_LOGIN_URL || process.env.KEYCLOAK_BASE_URL || "",
           keycloakRealm: process.env.KEYCLOAK_REALM || "zisterne",
           keycloakUiClientId: process.env.KEYCLOAK_UI_CLIENT_ID || "consentlog-search-ui",
         }) +
