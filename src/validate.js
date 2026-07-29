@@ -12,13 +12,20 @@ const CATEGORY_KEYS = [
  * Erwartete Form:
  * {
  *   consent_id: string,
- *   event_type: "init" | "update",
+ *   event_type?: "init" | "update",
  *   active_law?: string,
  *   language_code?: string,
  *   page_url?: string,
  *   user_agent?: string,
  *   categories?: { necessary?: bool, functional?: bool, analytics?: bool, performance?: bool, advertisement?: bool }
  * }
+ *
+ * event_type ist bewusst kein Pflichtfeld mehr: consentlog-api bekommt bei
+ * feixiq.de denselben Consent-Snapshot bei jedem Seitenaufruf (Event
+ * "seite_aufgerufen") UND bei echten Aenderungen ("consent_update")
+ * zugeschickt. Ob daraus ein neuer Log-Eintrag wird (init/update) oder der
+ * Aufruf als unveraendert verworfen wird, entscheidet server.js anhand des
+ * letzten gespeicherten Zustands zur selben consent_id - nicht der Client.
  */
 function validateConsentPayload(body) {
   const errors = [];
@@ -29,8 +36,8 @@ function validateConsentPayload(body) {
   if (!body.consent_id || typeof body.consent_id !== "string") {
     errors.push("consent_id fehlt oder ist kein String");
   }
-  if (!ALLOWED_EVENT_TYPES.includes(body.event_type)) {
-    errors.push('event_type muss "init" oder "update" sein');
+  if (body.event_type !== undefined && !ALLOWED_EVENT_TYPES.includes(body.event_type)) {
+    errors.push('event_type muss, falls angegeben, "init" oder "update" sein');
   }
   if (body.user_agent !== undefined && typeof body.user_agent !== "string") {
     errors.push("user_agent muss ein String sein");

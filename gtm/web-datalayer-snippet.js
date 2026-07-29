@@ -1,4 +1,21 @@
 /**
+ * NICHT MEHR BENOETIGT bei feixiq.de - hier nur als Referenz/Fallback
+ * belassen.
+ *
+ * Ursprünglich als Vorschlag gedacht, falls noch kein eigenes Consent-Event
+ * im Web-Tag-Manager existiert. Bei feixiq.de ist das aber bereits anders
+ * geloest: Die Consent-Daten haengen dort schon produktiv an den ohnehin
+ * vorhandenen Events "seite_aufgerufen" (jeder Seitenaufruf) und
+ * "consent_update" (bei Aenderungen), inkl. IP und User-Agent. Der
+ * Server-GTM-Tag (gtm/sgtm-custom-template.js) liest die Consent-Daten daher
+ * direkt aus eventData.consentData dieser beiden Events - ein zusaetzliches
+ * "consent_log_event" per Custom-HTML-Tag ist nicht noetig.
+ *
+ * Der Code unten bleibt nur fuer den Fall stehen, dass eine andere Seite
+ * (ohne bestehendes Consent-Tracking im Web-Tag-Manager) dasselbe Muster
+ * braeuchte.
+ *
+ * --- Urspruengliche Beschreibung ---
  * Web-GTM: Custom-HTML-Tag, Trigger "Consent Initialization - All Pages"
  * (feuert vor allen anderen Tags, unabhaengig vom Consent-Status selbst).
  *

@@ -15,11 +15,17 @@ getrennt von der Zisterne-Datenbank) - eingebettet in das bestehende
   GTM-Code muessen noch in eurer echten Umgebung eingerichtet und getestet
   werden (aus dieser Sandbox heraus besteht kein Zugriff auf euer Heimnetz).
 - Die Business-Logik (GeoIP-Laendererkennung, IP-Pseudonymisierung,
-  Validierung, PDF-Erzeugung, Routing) ist per `npm test` durchgetestet
-  (19 Tests, `node --test`). Die Datenbank-Anbindung selbst lief in Tests
-  gegen ein simuliertes Pool-Objekt, nicht gegen eine echte MariaDB -
-  `schema.sql` bitte einmal gegen eine Test-DB pruefen, bevor produktiv
-  Daten reinlaufen.
+  Validierung, PDF-Erzeugung, Routing inkl. serverseitiger Dedupe-/
+  Init-Erkennung) ist per `npm test` durchgetestet (25 Tests, `node --test`).
+  Die Datenbank-Anbindung selbst lief in Tests gegen ein simuliertes
+  Pool-Objekt, nicht gegen eine echte MariaDB.
+- `event_type` ("init"/"update") wird nicht vom Client vorgegeben, sondern
+  von `POST /api/consent` serverseitig bestimmt: kein vorheriger Eintrag zu
+  dieser `consent_id` -> "init", Kategorien unterscheiden sich vom letzten
+  Eintrag -> "update", unveraendert (z. B. bei wiederholten Seitenaufrufen
+  mit gleichbleibendem Consent) -> kein neuer Eintrag, nur die bestehende ID
+  wird zurueckgegeben. So kann der sGTM-Tag bei jedem Seitenaufruf denselben
+  Consent-Snapshot schicken, ohne die DB mit Duplikaten zu fuellen.
 
 ## Endpunkte
 
@@ -37,7 +43,7 @@ gueltiges Bearer-Token von Keycloak.
 
 ```bash
 npm install
-npm test            # 19 Tests, kein Docker/DB noetig
+npm test            # 25 Tests, kein Docker/DB noetig
 AUTH_ENABLED=false npm start   # startet ohne Keycloak-Pruefung, fuer manuelle Tests per curl
 ```
 
@@ -84,14 +90,22 @@ AUTH_ENABLED=false npm start   # startet ohne Keycloak-Pruefung, fuer manuelle T
    Werte ersetzen - Container Station unterstuetzt keine `.env`-Eingabe,
    siehe bekannte Stolperfalle.
 
-7. **Web-GTM**: Code aus `gtm/web-datalayer-snippet.js` als Custom-HTML-Tag
-   mit Trigger "Consent Initialization - All Pages" einbauen.
+7. **Web-GTM**: entfaellt bei feixiq.de - die Consent-Daten haengen dort
+   bereits produktiv an den vorhandenen Events `seite_aufgerufen` (jeder
+   Seitenaufruf) und `consent_update` (bei Aenderungen), inkl. IP und
+   User-Agent. `gtm/web-datalayer-snippet.js` ist nur als Referenz fuer
+   andere Seiten ohne vergleichbares Consent-Tracking im Web-Container
+   erhalten geblieben.
 
 8. **Server-GTM**: Custom Template mit dem Code aus
    `gtm/sgtm-custom-template.js` anlegen (Berechtigungen, Felder und Trigger
-   sind im Kopfkommentar der Datei beschrieben), `consentApiUrl` auf die
-   NAS-Adresse zeigen lassen. Enthaelt seit diesem Update auch den
-   User-Agent des Besuchers (Berechtigung `read_request` noetig).
+   sind im Kopfkommentar der Datei beschrieben). Liest die Consent-Daten
+   direkt aus `eventData.consentData` (inkl. `user_agent`/`ip_override`) der
+   beiden oben genannten Events - keine `get_remote_address`/`read_request`-
+   Berechtigung mehr noetig. Zwei Trigger auf denselben Tag: Custom Event
+   `seite_aufgerufen` UND Custom Event `consent_update`. `consentApiUrl` auf
+   die NAS-Adresse zeigen lassen, `keycloakTokenUrl` auf
+   `http://192.168.2.68:8081/realms/zisterne/protocol/openid-connect/token`.
 
 9. **Test-Auskunftsanfrage**: `GET /api/consent/<consent-id>` bzw.
    `GET /api/consent/<consent-id>/proof` mit einem gueltigen Token aufrufen

@@ -7,6 +7,18 @@ const { validateConsentPayload } = require("./validate");
 const { renderProofOfConsentPdf } = require("./pdf");
 const { verifyToken } = require("./auth");
 
+const CATEGORY_KEYS = ["necessary", "functional", "analytics", "performance", "advertisement"];
+
+// Vergleicht den zuletzt gespeicherten Zustand (DB-Zeile) mit den
+// eingehenden Kategorien. Boolean(...) normalisiert dabei 0/1/null/undefined
+// einheitlich, egal ob der Wert aus der echten DB (TINYINT) oder aus dem
+// Fake-Pool in den Tests kommt.
+function categoriesEqual(previousRow, incomingCategories) {
+  return CATEGORY_KEYS.every(
+    (key) => Boolean(previousRow[`category_${key}`]) === Boolean(incomingCategories[key])
+  );
+}
+
 function createApp({ pool } = {}) {
   const app = express();
   app.use(express.json());
@@ -19,7 +31,15 @@ function createApp({ pool } = {}) {
 
   app.get("/healthz", (req, res) => res.json({ ok: true }));
 
-  // Wird vom sGTM-Custom-Template aufgerufen (siehe gtm/sgtm-custom-template.js)
+  // Wird vom sGTM-Custom-Template aufgerufen (siehe gtm/sgtm-custom-template.js).
+  // Bekommt bei feixiq.de denselben Consent-Snapshot bei JEDEM Seitenaufruf
+  // ("seite_aufgerufen") und zusaetzlich bei echten Aenderungen
+  // ("consent_update") zugeschickt - event_type wird deshalb nicht vom
+  // Client uebernommen, sondern hier serverseitig bestimmt:
+  //   - kein vorheriger Eintrag zu dieser consent_id      -> "init"
+  //   - Kategorien unterscheiden sich vom letzten Eintrag -> "update"
+  //   - Kategorien unveraendert (typischer Seitenaufruf)  -> kein neuer
+  //     Eintrag, nur die bestehende ID zurueckgeben (Dedupe)
   app.post("/api/consent", authMiddleware, async (req, res, next) => {
     try {
       const { valid, errors } = validateConsentPayload(req.body);
@@ -30,25 +50,40 @@ function createApp({ pool } = {}) {
         b.client_ip || req.headers["x-forwarded-for"] || req.socket.remoteAddress;
       const country = lookupCountry(rawIp);
       const ipMasked = pseudonymizeIp(rawIp);
+      const pool = dbPool || getPool();
 
-      const id = await insertConsentEvent(dbPool || getPool(), {
+      const categories = {
+        necessary: b.categories?.necessary,
+        functional: b.categories?.functional,
+        analytics: b.categories?.analytics,
+        performance: b.categories?.performance,
+        advertisement: b.categories?.advertisement,
+      };
+
+      const previous = await findLatestByConsentId(pool, b.consent_id);
+      if (previous && categoriesEqual(previous, categories)) {
+        return res.status(200).json({ id: previous.id, event_type: previous.event_type, unchanged: true });
+      }
+      const eventType = previous ? "update" : "init";
+
+      const id = await insertConsentEvent(pool, {
         consent_id: b.consent_id,
-        event_type: b.event_type,
+        event_type: eventType,
         active_law: b.active_law,
         language_code: b.language_code,
         country_code: country,
         ip_pseudonymized: ipMasked,
         user_agent: b.user_agent,
-        category_necessary: b.categories?.necessary,
-        category_functional: b.categories?.functional,
-        category_analytics: b.categories?.analytics,
-        category_performance: b.categories?.performance,
-        category_advertisement: b.categories?.advertisement,
+        category_necessary: categories.necessary,
+        category_functional: categories.functional,
+        category_analytics: categories.analytics,
+        category_performance: categories.performance,
+        category_advertisement: categories.advertisement,
         page_url: b.page_url,
         raw_payload: JSON.stringify(b),
       });
 
-      res.status(201).json({ id });
+      res.status(201).json({ id, event_type: eventType });
     } catch (err) {
       next(err);
     }

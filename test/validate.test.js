@@ -74,3 +74,12 @@ test("lehnt leeres/fehlendes Body ab", () => {
   assert.equal(validateConsentPayload(undefined).valid, false);
   assert.equal(validateConsentPayload("string").valid, false);
 });
+
+test("akzeptiert Payload ganz ohne event_type (wird serverseitig bestimmt)", () => {
+  const { valid, errors } = validateConsentPayload({
+    consent_id: "abc123",
+    categories: { necessary: true },
+  });
+  assert.equal(valid, true);
+  assert.deepEqual(errors, []);
+});

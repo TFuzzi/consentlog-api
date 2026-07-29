@@ -1,12 +1,12 @@
 # Ergaenzung fuer die bestehende docker-compose.qnap.yml aus
 # zisterne-nas-docker.
 #
-# Netzwerk-Aufteilung (bewusst getrennt, nicht alles auf zisterne-net):
-# - zisterne-net (bestehend, external): nur consentlog-api haengt hier dran,
+# Netzwerk-Aufteilung (bewusst getrennt, nicht alles auf zisterne-app_zisterne-net):
+# - zisterne-app_zisterne-net (bestehend, external): nur consentlog-api haengt hier dran,
 #   um Keycloak per Container-Name erreichen zu koennen.
 # - consentlog-net (neu, wird von diesem Snippet selbst angelegt): nur
 #   consentlog-api und consentlog-db haengen hier dran. Dadurch koennen
-#   andere Container auf zisterne-net (z. B. function-host oder die
+#   andere Container auf zisterne-app_zisterne-net (z. B. function-host oder die
 #   bestehende Zisterne-MariaDB) consentlog-db NICHT erreichen.
 #
 # Vor dem ersten "docker compose up" einmalig das Volume mit festem Namen
@@ -39,7 +39,7 @@ services:
     depends_on:
       - consentlog-db
     networks:
-      - zisterne-net     # fuer Keycloak (Token-Pruefung / Client-Credentials-Flow)
+      - zisterne-app_zisterne-net     # fuer Keycloak (Token-Pruefung / Client-Credentials-Flow)
       - consentlog-net    # fuer die eigene, isolierte Datenbank
     environment:
       DB_HOST: consentlog-db
@@ -47,8 +47,8 @@ services:
       DB_NAME: consentlog
       DB_USER: consentlog_api
       DB_PASSWORD: "${CONSENTLOG_DB_PASSWORD}"
-      KEYCLOAK_JWKS_URI: "http://keycloak:8080/realms/zisterne/protocol/openid-connect/certs"
-      KEYCLOAK_ISSUER: "http://keycloak:8080/realms/zisterne"
+      KEYCLOAK_JWKS_URI: "http://zisterne-app-keycloak-1:8080/realms/zisterne/protocol/openid-connect/certs"
+      KEYCLOAK_ISSUER: "http://192.168.2.68:8081/realms/zisterne"   # muss zum fest eingestellten KC_HOSTNAME passen, siehe README
       KEYCLOAK_AUDIENCE: "consentlog-api"
       AUTH_ENABLED: "true"
       PORT: "3000"
@@ -60,7 +60,7 @@ volumes:
     external: true
 
 networks:
-  zisterne-net:
+  zisterne-app_zisterne-net:
     external: true
   consentlog-net:
     # kein external: true - dieses Netzwerk gehoert nur zu consentlog-* und
