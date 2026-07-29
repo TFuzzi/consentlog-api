@@ -52,6 +52,16 @@ services:
       KEYCLOAK_AUDIENCE: "consentlog-api"
       AUTH_ENABLED: "true"
       PORT: "3000"
+      # Fuer die interaktive Such-Seite unter /admin (siehe README "Interaktive
+      # Such-Seite fuer Auskunftsanfragen"): oeffentlich erreichbare
+      # Keycloak-URL (Browser-Redirect, deshalb https://auth.feixiq.de statt
+      # der internen KEYCLOAK_JWKS_URI/KEYCLOAK_ISSUER-Werte), der eigene
+      # Public-Client fuer den Login sowie die Rolle, die ein Nutzer haben
+      # muss, um Consent-Daten sehen zu duerfen.
+      KEYCLOAK_BASE_URL: "https://auth.feixiq.de"
+      KEYCLOAK_REALM: "zisterne"
+      KEYCLOAK_UI_CLIENT_ID: "consentlog-search-ui"
+      KEYCLOAK_VIEWER_ROLE: "consentlog-viewer"
     ports:
       - "8091:3000"   # LAN-Port, vom QTS-Reverse-Proxy als http://192.168.2.68:8091
       # angesprochen (produktiv so im Einsatz). Oeffentlich erreichbar ist

@@ -1,11 +1,12 @@
 require("dotenv").config();
+const path = require("path");
 const express = require("express");
 
 const { getPool, insertConsentEvent, findByConsentId, findLatestByConsentId } = require("./db");
 const { lookupCountry, pseudonymizeIp } = require("./geo");
 const { validateConsentPayload } = require("./validate");
 const { renderProofOfConsentPdf } = require("./pdf");
-const { verifyToken } = require("./auth");
+const { verifyToken, requireRole } = require("./auth");
 
 const CATEGORY_KEYS = ["necessary", "functional", "analytics", "performance", "advertisement"];
 
@@ -26,6 +27,15 @@ function createApp({ pool } = {}) {
   // AUTH_ENABLED=false nur fuer lokale Tests/Entwicklung ohne Keycloak.
   const authEnabled = process.env.AUTH_ENABLED !== "false";
   const authMiddleware = authEnabled ? verifyToken : (req, res, next) => next();
+
+  // Zusaetzliche Rollen-Pruefung fuer die GET-Routen (Auskunftsanfrage +
+  // interaktive Such-Seite unter /admin, siehe public/admin/app.js): ein
+  // gueltiges Keycloak-Token allein reicht dafuer nicht - es muss die Rolle
+  // KEYCLOAK_VIEWER_ROLE tragen. Sonst koennte jeder Nutzer der Zisterne-
+  // Realm (z. B. ein Account fuer eine ganz andere App) Consent-/GDPR-Daten
+  // abrufen, sobald sein Token nur die Audience "consentlog-api" hat.
+  const viewerRole = process.env.KEYCLOAK_VIEWER_ROLE || "consentlog-viewer";
+  const viewerRoleMiddleware = authEnabled ? requireRole(viewerRole) : (req, res, next) => next();
 
   const dbPool = pool || null; // wird bei Bedarf lazy per getPool() geholt
 
@@ -93,7 +103,7 @@ function createApp({ pool } = {}) {
   });
 
   // Fuer Auskunftsanfragen: alle Eintraege zu einer Consent-ID
-  app.get("/api/consent/:consentId", authMiddleware, async (req, res, next) => {
+  app.get("/api/consent/:consentId", authMiddleware, viewerRoleMiddleware, async (req, res, next) => {
     try {
       const rows = await findByConsentId(dbPool || getPool(), req.params.consentId);
       res.json(rows);
@@ -103,7 +113,7 @@ function createApp({ pool } = {}) {
   });
 
   // Proof-of-Consent-PDF fuer den letzten Eintrag einer Consent-ID
-  app.get("/api/consent/:consentId/proof", authMiddleware, async (req, res, next) => {
+  app.get("/api/consent/:consentId/proof", authMiddleware, viewerRoleMiddleware, async (req, res, next) => {
     try {
       const entry = await findLatestByConsentId(dbPool || getPool(), req.params.consentId);
       if (!entry) {
@@ -120,6 +130,27 @@ function createApp({ pool } = {}) {
       next(err);
     }
   });
+
+  // Interaktive Such-Seite fuer Auskunftsanfragen (Consent-ID -> Uebersicht +
+  // Proof-PDF-Download), siehe public/admin/. Die Seite selbst ist ohne
+  // eigene Server-Pruefung ausgeliefert (nur statisches HTML/JS) - der
+  // eigentliche Schutz laeuft ueber den Keycloak-Login im Browser plus die
+  // oben verdrahtete viewerRoleMiddleware auf den echten Daten-Endpunkten.
+  // /admin/config.js liefert die (oeffentlichen) Keycloak-Verbindungsdaten
+  // aus den ENV-Variablen, damit sie nicht hart in index.html stehen muessen.
+  app.get("/admin/config.js", (req, res) => {
+    res.type("application/javascript");
+    res.send(
+      "window.CONSENTLOG_UI_CONFIG = " +
+        JSON.stringify({
+          keycloakBaseUrl: process.env.KEYCLOAK_BASE_URL || "",
+          keycloakRealm: process.env.KEYCLOAK_REALM || "zisterne",
+          keycloakUiClientId: process.env.KEYCLOAK_UI_CLIENT_ID || "consentlog-search-ui",
+        }) +
+        ";"
+    );
+  });
+  app.use("/admin", express.static(path.join(__dirname, "..", "public", "admin")));
 
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {

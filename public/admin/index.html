@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>consentlog - Auskunftsanfrage</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      max-width: 900px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      color: #1a1a1a;
+    }
+    h1 { font-size: 1.4rem; }
+    #status {
+      min-height: 1.4em;
+      color: #444;
+      margin: 0.5rem 0 1rem;
+    }
+    #login-screen { text-align: center; margin-top: 4rem; }
+    button {
+      font-size: 1rem;
+      padding: 0.5rem 1.2rem;
+      border: 1px solid #2a5db0;
+      background: #2a5db0;
+      color: #fff;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: #fff;
+      color: #2a5db0;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #ddd;
+      padding-bottom: 0.5rem;
+      margin-bottom: 1rem;
+    }
+    #search-form {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+    #consent-id-input {
+      flex: 1;
+      font-size: 1rem;
+      padding: 0.5rem;
+      border: 1px solid #bbb;
+      border-radius: 4px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 1rem;
+      font-size: 0.9rem;
+    }
+    th, td {
+      border: 1px solid #ddd;
+      padding: 0.4rem 0.6rem;
+      text-align: left;
+      word-break: break-word;
+    }
+    th { background: #f2f4f7; }
+    #download-pdf { margin-top: 0.5rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+
+  <div id="login-screen">
+    <h1>consentlog - Auskunftsanfrage</h1>
+    <p>Bitte melde dich an, um nach einer Consent-ID zu suchen.</p>
+    <button id="login-button">Mit Keycloak anmelden</button>
+  </div>
+
+  <div id="app-screen" hidden>
+    <header>
+      <h1>consentlog - Auskunftsanfrage</h1>
+      <div>
+        <span id="user-label"></span>
+        <button id="logout-button" class="secondary">Abmelden</button>
+      </div>
+    </header>
+
+    <form id="search-form">
+      <input id="consent-id-input" type="text" placeholder="Consent-ID eingeben..." autocomplete="off" />
+      <button type="submit">Suchen</button>
+    </form>
+
+    <div id="results"></div>
+    <button id="download-pdf" hidden>Proof-of-Consent als PDF herunterladen</button>
+  </div>
+
+  <p id="status"></p>
+
+  <script src="/admin/config.js"></script>
+  <script src="/admin/app.js"></script>
+</body>
+</html>

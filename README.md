@@ -13,7 +13,17 @@ Seit dem 29.07.2026 End-to-End auf feixiq.de getestet und live: Ein echter
 Consent-Snapshot lief erfolgreich durch die komplette Kette
 Website -> Server-GTM -> `consentlog-api` -> MariaDB, inklusive Land- und
 IP-Ermittlung, und liess sich per `GET /api/consent/:id` sowie
-`GET /api/consent/:id/proof` (PDF) wieder abrufen.
+`GET /api/consent/:id/proof` (PDF) wieder abrufen. Ebenfalls am 29.07.2026
+gefixt und erfolgreich getestet: `raw_payload` enthielt zunaechst noch die
+volle Client-IP im Klartext (Feld `client_ip`) - `POST /api/consent` legt dort
+inzwischen dieselbe pseudonymisierte IP ab wie in `ip_pseudonymized`.
+Bestehende, vor dem Fix geschriebene Zeilen wurden bewusst nicht nachtraeglich
+veraendert.
+
+Neu (noch nicht auf der NAS eingerichtet, siehe Schritt 10): eine interaktive
+Such-Seite unter `/admin` zum Nachschlagen einer Consent-ID inkl.
+Proof-of-Consent-PDF-Download, abgesichert per Keycloak-Login und
+Rollen-Pruefung.
 
 ## Was das hier ist (und was nicht)
 
@@ -21,9 +31,9 @@ IP-Ermittlung, und liess sich per `GET /api/consent/:id` sowie
   den DSGVO-Consent-Nachweis noetig sind (siehe unten).
 - Die Business-Logik (GeoIP-Laendererkennung, IP-Pseudonymisierung,
   Validierung, PDF-Erzeugung, Routing inkl. serverseitiger Dedupe-/
-  Init-Erkennung) ist per `npm test` durchgetestet (25 Tests, `node --test`).
-  Die Datenbank-Anbindung selbst lief in Tests gegen ein simuliertes
-  Pool-Objekt, nicht gegen eine echte MariaDB.
+  Init-Erkennung, Rollen-Pruefung fuer die Such-Seite) ist per `npm test`
+  durchgetestet (30 Tests, `node --test`). Die Datenbank-Anbindung selbst lief
+  in Tests gegen ein simuliertes Pool-Objekt, nicht gegen eine echte MariaDB.
 - `event_type` ("init"/"update") wird nicht vom Client vorgegeben, sondern
   von `POST /api/consent` serverseitig bestimmt: kein vorheriger Eintrag zu
   dieser `consent_id` -> "init", Kategorien unterscheiden sich vom letzten
@@ -39,16 +49,22 @@ IP-Ermittlung, und liess sich per `GET /api/consent/:id` sowie
 | POST | `/api/consent` | Nimmt ein Consent-Event vom sGTM-Tag entgegen, ermittelt Land per lokaler GeoIP-Datenbank, maskiert die IP, schreibt die Zeile. |
 | GET | `/api/consent/:consentId` | Alle Eintraege zu einer Consent-ID - fuer die Bearbeitung von Auskunftsanfragen. |
 | GET | `/api/consent/:consentId/proof` | Erzeugt ein "Proof of Consent"-PDF fuer den letzten Eintrag dieser Consent-ID. |
+| GET | `/admin/*` | Statische Such-Seite (HTML/JS) fuer Auskunftsanfragen, siehe Schritt 10. Selbst ohne Auth ausgeliefert - der Schutz laeuft ueber Keycloak-Login + Rolle beim Aufruf der eigentlichen `/api/consent*`-Endpunkte. |
 | GET | `/healthz` | einfacher Liveness-Check, kein Auth. |
 
-`POST`/`GET /api/consent*` erwarten wie bei `testApi`/`report`/`store` ein
-gueltiges Bearer-Token von Keycloak.
+`POST /api/consent` erwartet ein gueltiges Bearer-Token von Keycloak
+(Client-Credentials-Flow, Client `consentlog-ingest`). Die beiden
+`GET /api/consent*`-Endpunkte verlangen zusaetzlich zum gueltigen Token die
+Rolle `KEYCLOAK_VIEWER_ROLE` (Standard: `consentlog-viewer`) - so kann
+z. B. der Client `consentlog-ingest` selbst diese Endpunkte nicht aufrufen,
+und nicht jeder beliebige Nutzer der Zisterne-Realm bekommt automatisch
+Einblick in Consent-/GDPR-Daten.
 
 ## Lokale Entwicklung / Tests
 
 ```bash
 npm install
-npm test            # 25 Tests, kein Docker/DB noetig
+npm test            # 30 Tests, kein Docker/DB noetig
 AUTH_ENABLED=false npm start   # startet ohne Keycloak-Pruefung, fuer manuelle Tests per curl
 ```
 
@@ -174,6 +190,47 @@ AUTH_ENABLED=false npm start   # startet ohne Keycloak-Pruefung, fuer manuelle T
    erscheint. **Erfolgreich getestet am 29.07.2026** - realer Consent-Snapshot
    kam mit korrektem Land, maskierter IP, User-Agent und Kategorien an, Proof-
    PDF liess sich abrufen.
+
+10. **Interaktive Such-Seite unter `/admin` einrichten** (noch offen, Code ist
+    fertig und getestet): Eine kleine HTML/JS-Seite (`public/admin/`), auf der
+    man eine Consent-ID eingibt, eine Uebersicht der Eintraege sieht und das
+    Proof-of-Consent-PDF herunterladen kann. Laeuft auf derselben Domain wie
+    die API (`https://consentlog.feixiq.de/admin/`), also ohne CORS. Absicherung
+    per Keycloak-Login (Authorization-Code-Flow mit PKCE, reines JS ohne
+    externe Bibliothek) plus einer eigenen Rolle - ein Login allein reicht
+    nicht, da sonst jeder Nutzer der Zisterne-Realm Consent-Daten abrufen
+    koennte.
+
+    1. **Neuen Keycloak-Client anlegen**: `consentlog-search-ui`, Typ "OpenID
+       Connect", **Public Client** (kein Client-Secret), "Standard Flow"
+       (Authorization Code) aktiviert, "Direct Access Grants" und
+       "Client authentication" **aus**. Valid Redirect URIs:
+       `https://consentlog.feixiq.de/admin/*`. Web Origins:
+       `https://consentlog.feixiq.de`. "Advanced" -> "Proof Key for Code
+       Exchange Code Challenge Method": `S256`.
+    2. **Audience-Mapper ergaenzen** (analog zur bekannten Stolperfalle bei
+       `consentlog-ingest`): Client Scopes -> `consentlog-search-ui-dedicated`
+       -> Mapper hinzufuegen -> "Audience" -> "Included Custom Audience":
+       `consentlog-api` -> "Add to access token": On. Ohne diesen Mapper
+       schlaegt die Audience-Pruefung in `src/auth.js` fuer eingeloggte
+       Nutzer fehl.
+    3. **Neue Realm-Rolle anlegen**: `consentlog-viewer` (Realm roles -> Create
+       role). Anschliessend beim eigenen Benutzerkonto (und ggf. weiteren
+       Personen, die Auskunftsanfragen bearbeiten) unter "Role mapping"
+       zuweisen. Ohne diese Rolle liefert `GET /api/consent*` trotz gueltigem
+       Login ein `403`.
+    4. **ENV-Variablen setzen** (siehe `docker-compose.snippet.yml`):
+       `KEYCLOAK_BASE_URL=https://auth.feixiq.de`, `KEYCLOAK_REALM=zisterne`,
+       `KEYCLOAK_UI_CLIENT_ID=consentlog-search-ui`,
+       `KEYCLOAK_VIEWER_ROLE=consentlog-viewer` (Default, falls nicht gesetzt).
+       `KEYCLOAK_BASE_URL` ist bewusst die oeffentliche HTTPS-Adresse aus
+       Schritt 7b, nicht die interne `KEYCLOAK_JWKS_URI`/`KEYCLOAK_ISSUER` -
+       der Browser muss Keycloak direkt erreichen koennen.
+    5. **Testen**: `https://consentlog.feixiq.de/admin/` aufrufen, "Mit
+       Keycloak anmelden" klicken, mit dem eigenen Zisterne-Account einloggen,
+       nach einer bekannten Consent-ID suchen, PDF-Download pruefen. Ohne
+       zugewiesene Rolle sollte nach dem Login eine "Kein Zugriff"-Meldung
+       erscheinen, kein Datensatz.
 
 ## Bekannte Stolperfallen bei der sGTM-Einrichtung
 

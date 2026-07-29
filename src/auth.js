@@ -51,4 +51,24 @@ function verifyToken(req, res, next) {
   );
 }
 
-module.exports = { verifyToken };
+/**
+ * Express-Middleware-Fabrik: verlangt zusaetzlich zu einem gueltigen Token
+ * (verifyToken muss vorher gelaufen sein, setzt req.auth) eine bestimmte
+ * Realm-Rolle. Gedacht fuer die interaktive Such-Seite (/admin) - ein
+ * Keycloak-Login allein wuerde sonst JEDEM Nutzer der Zisterne-Realm Zugriff
+ * auf Consent-/GDPR-Daten geben, sobald sein Token nur die richtige Audience
+ * hat. AUTH_ENABLED=false (Tests/lokale Entwicklung) schaltet auch diese
+ * Pruefung ab, siehe createApp() in server.js.
+ * @param {string} role z. B. "consentlog-viewer"
+ */
+function requireRole(role) {
+  return (req, res, next) => {
+    const roles = req.auth?.realm_access?.roles || [];
+    if (!roles.includes(role)) {
+      return res.status(403).json({ error: `Fehlende Rolle "${role}"` });
+    }
+    next();
+  };
+}
+
+module.exports = { verifyToken, requireRole };

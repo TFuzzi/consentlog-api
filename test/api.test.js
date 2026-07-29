@@ -172,3 +172,23 @@ test("GET /api/consent/:id/proof liefert 404 ohne vorhandene Eintraege", async (
   const res = await request(app).get("/api/consent/unbekannt/proof");
   assert.equal(res.status, 404);
 });
+
+test("GET /admin/config.js liefert die Keycloak-Konfiguration aus den ENV-Variablen", async () => {
+  process.env.KEYCLOAK_BASE_URL = "https://auth.feixiq.de";
+  process.env.KEYCLOAK_REALM = "zisterne";
+  process.env.KEYCLOAK_UI_CLIENT_ID = "consentlog-search-ui";
+  const app = createApp({ pool: createFakePool() });
+
+  const res = await request(app).get("/admin/config.js");
+  assert.equal(res.status, 200);
+  assert.match(res.text, /window\.CONSENTLOG_UI_CONFIG/);
+  assert.match(res.text, /https:\/\/auth\.feixiq\.de/);
+  assert.match(res.text, /consentlog-search-ui/);
+});
+
+test("GET /admin liefert die Such-Seite (index.html) aus", async () => {
+  const app = createApp({ pool: createFakePool() });
+  const res = await request(app).get("/admin/");
+  assert.equal(res.status, 200);
+  assert.match(res.text, /Auskunftsanfrage/);
+});
